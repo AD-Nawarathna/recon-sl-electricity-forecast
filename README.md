@@ -26,6 +26,8 @@ On the August–October 2024 holdout, the robust spline model averaged 17.84 bil
 
 ## Deployment
 
-Run the forecasting app locally with `python -m streamlit run app.py`. It uses the included prepared CSV and fits the selected model on the development months.
+Run the forecasting app locally with `python -m streamlit run app.py`. The app and the [forecasting notebook](RECON-SL-forecasting-walkthrough.ipynb) both load the fitted GAM in `models/robust_gam.joblib`. The artifact includes the fitted preprocessing and the training reference used to explain each forecast. To rebuild it from the original monthly CSV, run `python train_forecaster.py`. Load the model artifact from this repository.
+
+Run `python -m unittest test_forecast` to verify the saved model against the final evaluation and check the app's forecast and explanation.
 
 The [public Streamlit app](https://recon-sl-electricity-forecast.streamlit.app/) accepts three previous billing readings and shows the forecast with a contribution for each reading.

@@ -1,42 +1,19 @@
 """Streamlit interface for the RECON-SL one-month electricity forecast."""
 
-import csv
-from pathlib import Path
-
 import numpy as np
 import streamlit as st
-from threadpoolctl import threadpool_limits
 
-from evaluate_forecast import explain_forecasts, robust_gam
+from forecast_model import load_forecaster, predict_and_explain
 
-
-DATASET = Path(__file__).parent / "data" / "recon_sl_forecasting.csv"
 LAG_COLUMNS = ("usage_1_month_ago", "usage_2_months_ago", "usage_3_months_ago")
 LAG_LABELS = ("Most recent month", "Two months ago", "Three months ago")
-FIRST_TEST_MONTH = "2024-08"
-
-
-@st.cache_resource(show_spinner="Loading the forecast model")
-def load_forecaster():
-    with DATASET.open(newline="", encoding="utf-8") as stream:
-        training = [
-            row for row in csv.DictReader(stream)
-            if row["forecast_month"] < FIRST_TEST_MONTH
-        ]
-    inputs = np.array([[int(row[column]) for column in LAG_COLUMNS] for row in training])
-    actual = np.array([int(row["actual_usage"]) for row in training])
-    with threadpool_limits(limits=1):
-        model = robust_gam().fit(inputs, actual)
-    spline_terms = model.named_steps["columntransformer"]
-    center = spline_terms.transform(inputs).mean(axis=0)
-    return model, center, inputs.max(axis=0)
 
 
 st.set_page_config(page_title="Sri Lanka electricity forecast", page_icon="⚡")
 st.title("Sri Lanka electricity forecast")
 st.write("Estimate your next month’s electricity use from three consecutive bills.")
 
-model, center, upper_bounds = load_forecaster()
+forecaster = st.cache_resource(load_forecaster)()
 with st.form("electricity_readings"):
     st.subheader("Your last three bills")
     st.caption("Enter the electricity units used on each bill.")
@@ -47,13 +24,12 @@ with st.form("electricity_readings"):
     submitted = st.form_submit_button("Forecast next month", type="primary")
 
 if submitted:
-    if any(value > bound for value, bound in zip(readings, upper_bounds)):
+    if any(value > bound for value, bound in zip(readings, forecaster["upper_bounds"])):
         st.warning("At least one reading exceeds the model’s training range. Treat this forecast with extra caution.")
     features = np.array([readings], dtype=float)
-    forecast = float(model.predict(features)[0])
-    reference, effects = explain_forecasts(model, center, features)
+    forecast, reference, effects = predict_and_explain(forecaster, features)
 
-    st.metric("Estimated next-month use", f"{forecast:,.2f} billed units")
+    st.metric("Estimated next-month use", f"{forecast[0]:,.2f} billed units")
     st.subheader("What moved the forecast?")
     st.write(
         f"The model starts at its average training forecast of **{reference:,.2f} units**. "
