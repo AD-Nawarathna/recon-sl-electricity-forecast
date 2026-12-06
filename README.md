@@ -28,4 +28,4 @@ On the August–October 2024 holdout, the robust spline model averaged 17.84 bil
 
 Run the forecasting app locally with `python -m streamlit run app.py`. It uses the included prepared CSV and fits the selected model on the development months.
 
-The public application link is pending.
+The [public Streamlit app](https://recon-sl-electricity-forecast.streamlit.app/) accepts three previous billing readings and shows the forecast with a contribution for each reading.
