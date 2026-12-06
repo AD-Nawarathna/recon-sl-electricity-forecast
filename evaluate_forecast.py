@@ -63,6 +63,21 @@ def spline_gam(knots, estimator):
     return make_pipeline(additive_terms, estimator)
 
 
+def robust_gam(knots=4):
+    return spline_gam(knots, HuberRegressor(epsilon=1.35, alpha=0.1, max_iter=2000))
+
+
+def explain_forecasts(model, training_center, features):
+    terms, regressor = model.steps[0][1], model.steps[1][1]
+    centered = terms.transform(features) - training_center
+    reference = regressor.intercept_ + training_center @ regressor.coef_
+    contributions = []
+    for lag in (1, 2, 3):
+        columns = terms.output_indices_[f"lag_{lag}"]
+        contributions.append(centered[:, columns] @ regressor.coef_[columns])
+    return reference, np.column_stack(contributions)
+
+
 def main():
     features, targets, months = forecast_examples(DATA, VALIDATION_MONTHS[-1])
     models = {"Linear regression": LinearRegression()}
@@ -71,9 +86,7 @@ def main():
             models[f"GAM ({knots} knots, alpha={penalty})"] = spline_gam(
                 knots, Ridge(alpha=penalty)
             )
-        models[f"Robust GAM ({knots} knots)"] = spline_gam(
-            knots, HuberRegressor(epsilon=1.35, alpha=0.1, max_iter=2000)
-        )
+        models[f"Robust GAM ({knots} knots)"] = robust_gam(knots)
 
     scores = defaultdict(list)
     for month in VALIDATION_MONTHS:
@@ -111,9 +124,7 @@ def run_holdout():
     x_test, y_test = features[test], targets[test]
 
     linear = LinearRegression().fit(features[train], targets[train])
-    robust = spline_gam(
-        4, HuberRegressor(epsilon=1.35, alpha=0.1, max_iter=2000)
-    ).fit(features[train], targets[train])
+    robust = robust_gam().fit(features[train], targets[train])
     forecast = robust.predict(x_test)
     predictions = {
         "Previous month": x_test[:, 0],
@@ -134,19 +145,14 @@ def run_holdout():
             f" {root_mean_squared_error(y_test, prediction):9.3f}   {monthly}"
         )
 
-    terms, regressor = robust.steps[0][1], robust.steps[1][1]
-    transformed = terms.transform(x_test)
+    terms = robust.steps[0][1]
     training_center = terms.transform(features[train]).mean(axis=0)
-    reference = regressor.intercept_ + training_center @ regressor.coef_
-    contributions = [
-        (transformed[:, columns] - training_center[columns]) @ regressor.coef_[columns]
-        for columns in (terms.output_indices_[f"lag_{lag}"] for lag in (1, 2, 3))
-    ]
-    np.testing.assert_allclose(reference + np.sum(contributions, axis=0), forecast)
+    reference, contributions = explain_forecasts(robust, training_center, x_test)
+    np.testing.assert_allclose(reference + contributions.sum(axis=1), forecast)
     print(f"Explained all {len(forecast)} holdout forecasts.")
     print(f"Example inputs, most recent first: {x_test[0].tolist()}")
     print(f"Reference forecast: {reference:.3f}")
-    print(f"Contributions: {[round(term[0], 3) for term in contributions]}")
+    print(f"Contributions: {contributions[0].round(3).tolist()}")
     print(f"Forecast: {forecast[0]:.3f}, observed: {y_test[0]}")
     print(f"Below-zero holdout forecasts: {np.count_nonzero(forecast < 0)}")
 
